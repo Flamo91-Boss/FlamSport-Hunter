@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FitRank Hunter System</title>
+
+<style>
+:root{
+    --bg:#080b12;
+    --panel:#121826;
+    --panel2:#1a2235;
+    --blue:#45b6ff;
+    --purple:#8d5cff;
+    --text:#e8f1ff;
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:Segoe UI,sans-serif;}
+body{
+    background:linear-gradient(135deg,#05070d,#101828);
+    color:var(--text);
+    min-height:100vh;
+}
+.sidebar{
+    position:fixed;left:0;top:0;width:260px;height:100%;
+    background:#0d1320;border-right:1px solid #24304d;padding:20px;
+}
+.logo{font-size:28px;font-weight:700;text-align:center;margin-bottom:30px;color:var(--blue);}
+.menu button{
+    width:100%;margin-bottom:12px;padding:15px;border:none;border-radius:12px;
+    background:#182238;color:white;cursor:pointer;
+}
+.main{margin-left:260px;padding:30px;}
+.title{font-size:42px;font-weight:bold;margin-bottom:20px;}
+.card{
+    background:rgba(20,25,40,.95);
+    border:1px solid #2f3d63;border-radius:18px;padding:20px;margin-bottom:20px;
+}
+.player{display:flex;justify-content:space-between;align-items:center;}
+.level{font-size:50px;color:var(--blue);font-weight:bold;}
+.rank{font-size:28px;color:#ffd700;}
+.bar{width:100%;height:24px;background:#0d1320;border-radius:20px;overflow:hidden;margin-top:10px;}
+.fill{height:100%;width:0%;background:linear-gradient(90deg,var(--blue),var(--purple));}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px;}
+.stat{background:#1b2438;border-radius:16px;padding:20px;text-align:center;}
+.stat h2{color:var(--blue);margin-bottom:8px;}
+.start{
+    margin-top:20px;padding:18px 30px;font-size:20px;border:none;border-radius:15px;
+    background:linear-gradient(90deg,var(--blue),var(--purple));color:white;cursor:pointer;
+}
+video,canvas{width:100%;max-width:900px;border-radius:15px;margin-top:10px;}
+.cameraZone{text-align:center;}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+    <div class="logo">⚔ HUNTER</div>
+    <div class="menu">
+        <button>🏠 Accueil</button>
+        <button>💪 Session</button>
+        <button>📊 Statistiques</button>
+        <button>🏆 Rangs</button>
+        <button>⚙ Paramètres</button>
+    </div>
+</div>
+
+<div class="main">
+    <div class="title">Système d'Éveil</div>
+
+    <div class="card player">
+        <div>
+            <h2>Chasseur</h2>
+            <div id="hunterRank" class="rank">Rang E</div>
+        </div>
+        <div class="level" id="level">Lv.1</div>
+    </div>
+
+    <div class="card">
+        <h3>EXP</h3>
+        <div class="bar"><div id="xpBar" class="fill"></div></div>
+        <p id="xpText">0 / 100 XP</p>
+    </div>
+
+    <div class="stats">
+        <div class="stat"><h2 id="pushups">0</h2><p>Pompes Totales</p></div>
+        <div class="stat"><h2 id="best">0</h2><p>Meilleure Session</p></div>
+        <div class="stat"><h2 id="time">0 min</h2><p>Temps Total</p></div>
+    </div>
+
+    <div class="card cameraZone">
+        <h2>🏋️ FitRank AI</h2>
+        <video id="video" autoplay playsinline></video>
+        <canvas id="canvas"></canvas>
+        <button class="start" onclick="startCamera()">▶ DÉMARRER</button>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose/pose.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+<script>
+let data = JSON.parse(localStorage.getItem("hunterData")) || {
+    xp:0, level:1, pushups:0, best:0, time:0
+};
+
+function hunterRank(level){
+    if(level>=100) return "Monarch";
+    if(level>=80) return "SSS";
+    if(level>=60) return "SS";
+    if(level>=45) return "S";
+    if(level>=30) return "A";
+    if(level>=20) return "B";
+    if(level>=10) return "C";
+    if(level>=5) return "D";
+    return "E";
+}
+
+function save(){
+    localStorage.setItem("hunterData", JSON.stringify(data));
+}
+
+function refresh(){
+    let maxXP=data.level*100;
+    level.innerText="Lv."+data.level;
+    hunterRankEl=document.getElementById("hunterRank");
+    hunterRankEl.innerText="Rang "+hunterRank(data.level);
+    xpText.innerText=data.xp+" / "+maxXP+" XP";
+    xpBar.style.width=(data.xp/maxXP*100)+"%";
+    pushups.innerText=data.pushups;
+    best.innerText=data.best;
+    time.innerText=data.time+" min";
+}
+
+function gainXP(amount){
+    data.xp+=amount;
+    while(data.xp>=data.level*100){
+        data.xp-=data.level*100;
+        data.level++;
+        alert("⚔ LEVEL UP ! Niveau "+data.level);
+    }
+    save(); refresh();
+}
+
+const video=document.getElementById("video");
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+let sessionPushups=0;
+let state="up";
+
+function onResults(results){
+    canvas.width=video.videoWidth;
+    canvas.height=video.videoHeight;
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(results.image,0,0,canvas.width,canvas.height);
+
+    if(results.poseLandmarks){
+        drawConnectors(ctx,results.poseLandmarks,POSE_CONNECTIONS,{color:"#00FF00",lineWidth:3});
+        drawLandmarks(ctx,results.poseLandmarks,{color:"#FF0000",lineWidth:1});
+
+        const ls=results.poseLandmarks[11];
+        const rs=results.poseLandmarks[12];
+        const shoulderY=(ls.y+rs.y)/2;
+
+        if(shoulderY>0.55) state="down";
+
+        if(shoulderY<0.45 && state==="down"){
+            state="up";
+            sessionPushups++;
+            data.pushups++;
+            if(sessionPushups>data.best) data.best=sessionPushups;
+            gainXP(10);
+            save();
+            refresh();
+        }
+    }
+}
+
+const pose=new Pose({
+ locateFile:file=>`https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
+});
+
+pose.setOptions({
+ modelComplexity:1,
+ smoothLandmarks:true,
+ minDetectionConfidence:0.5,
+ minTrackingConfidence:0.5
+});
+
+pose.onResults(onResults);
+
+function startCamera(){
+ navigator.mediaDevices.getUserMedia({video:true}).then(stream=>{
+    video.srcObject=stream;
+    const camera=new Camera(video,{
+      onFrame:async()=>{ await pose.send({image:video}); },
+      width:1280,height:720
+    });
+    camera.start();
+ });
+}
+
+refresh();
+</script>
+</body>
+</html>
